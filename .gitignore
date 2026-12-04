@@ -2,6 +2,8 @@
 /*
 !/.gitignore
 !/README.md
+!/LICENSE
+!/CONTRIBUTING.md
 !/build-win-x64.ps1
 !/BackupArchiver.ini.template
 !/BackupArchiver/
