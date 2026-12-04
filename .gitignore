@@ -1,0 +1,11 @@
+# Default deny: only explicitly allowed public project files.
+/*
+!/.gitignore
+!/README.md
+!/build-win-x64.ps1
+!/BackupArchiver.ini.template
+!/BackupArchiver/
+/BackupArchiver/*
+!/BackupArchiver/*.cs
+!/BackupArchiver/BackupArchiver.csproj
+# No runtime data, local profiles, tests or build outputs are allowed.
