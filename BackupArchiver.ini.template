@@ -1,0 +1,422 @@
+﻿; HealthyBackup IniTemplateVersion=7
+; HealthyBackup v1.9.9 (сборки сохраняют имя BackupArchiver). РЕАЛЬНО копирует/архивирует после подтверждения.
+; На производственных резервных копиях сначала проверьте новую версию в тестовом профиле.
+; Можно хранить несколько *.ini непосредственно в папке BackupArchiver.exe.
+; Кнопки выбора INI появляются при запуске и обновляются при нажатии «Обновить / сканировать».
+; Параметры и пути берутся из ВЫБРАННОГО INI.
+; Путь указывается полностью, кавычки не требуются даже при пробелах/кириллице.
+; Завершающий \ необязателен. UNC: \\server\share\folder.
+; Пустые Source/Destination допустимы ТОЛЬКО при Enabled=0.
+;
+; ВАЖНО: при Enabled=1 программа строго проверяет все значения параметров.
+; Если Enabled=0, содержимое остальных параметров задания игнорируется.
+
+[General]
+Extensions=*.7z;*.dt
+Recursive=0
+MinFileAgeMinutes=15
+TailCheckBytes=10240
+LargeFileThresholdGiB=10
+CopyBufferMiB=4
+RefreshSeconds=3
+ArchiveLevel=1
+; Для определения границы сохранённой истории независимых ежедневных полных копий.
+; Если самой старой проверенной копии в destination уже >= этого количества дней,
+; более ранние файлы могут считаться намеренно не хранимой историей.
+; 1..3650, по умолчанию 14. Это эвристика, а не заданная сервером политика хранения.
+HistoryAnchorMinDays=14
+; Максимальный возраст для АВТОМАТИЧЕСКОГО включения независимых полных копий в план.
+; Если резервная копия датирована в имени более чем 14 дней назад, она
+; останется видна, но без галочки «В плане»; её можно выбрать вручную.
+; Значение 0 отключает возрастное ограничение. Для подтверждённых звеньев
+; инкрементальной цепочки ограничение не применяется (зависимости цепочки).
+; При неизвестной дате в имени нужен ручной выбор, а не угадывание по mtime.
+AutoPlanMaxAgeDays=14
+; Необязательная структурная проверка уже существующих архивов 7z ПОСЛЕ сканирования.
+; 0 = выключено (по умолчанию), 1 = проверить сигнатуру и CRC заголовков без пароля.
+; Не делает распаковку, не гарантирует целостность данных и не меняет план.
+CheckArchiveStructure=0
+; SHA-256 source вычисляется при каждом копировании. Флажок включает полное чтение destination для сверки.
+; 0 = без полного повторного чтения destination (по умолчанию), 1 = сверить полный SHA-256 destination.
+FullCopySha256=0
+; Проверять полностью КАЖДЫЙ вновь созданный 7z сразу после записи.
+; 1 = проверять (по умолчанию), 0 = срочное архивирование без теста содержимого.
+VerifyNewArchive=1
+; Дополнительная ПОЛНАЯ проверка уже существующих 7z при сканировании.
+; Может занять много времени! 0 = выключено, 1 = тест распаковки через 7z.dll.
+ScanVerifyArchives=0
+; Не более N самых новых подходящих архивов НА КАЖДОЕ задание (0 = все).
+ScanVerifyArchivesPerTask=2
+; Пропускать архивы более указанного размера, в ГиБ (0 = без ограничения).
+ScanVerifyArchivesMaxGiB=10
+; Полное сравнение SHA-256 существующих копий и альтернативных форм при сканировании. Без source — сверка destination с эталоном из журнала, если есть.
+; Может занять много времени! 0 = выключено; не зависит от FullCopySha256.
+ScanCompareCopies=0
+; Не более N самых новых подходящих копий НА КАЖДОЕ задание (0 = все).
+ScanCompareCopiesPerTask=2
+; Пропускать копии более указанного размера, в ГиБ (0 = без ограничения).
+ScanCompareCopiesMaxGiB=10
+; Пропускать уже успешно проверенные неизменившиеся файлы.
+ScanResumeChecks=1
+; Повторять полную проверку через N дней. 0 — без срока.
+ScanRecheckDays=90
+
+[Task01]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task02]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task03]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task04]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task05]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task06]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task07]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task08]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task09]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task10]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task11]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task12]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task13]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task14]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task15]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task16]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task17]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task18]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task19]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
+
+[Task20]
+Enabled=0
+; Name: произвольное название вкладки на русском; пустое значение = TaskXX.
+Name=
+Source=
+Destination=
+; Mode: copy — копировать без изменений; archive — создать новый архив .7z.
+Mode=copy
+; PasswordMode: none — без пароля; optional — пароль по желанию; required — пароль обязателен.
+; При Mode=copy допускается только none.
+PasswordMode=none
+; AppendPwdSuffix: 0 — не добавлять _pwd; 1 — добавить _pwd при шифровании.
+; При Mode=copy допускается только 0.
+AppendPwdSuffix=0
+; Необязательное переопределение ограничения возраста только для этого задания.
+; Пусто = наследовать [General]; 0 = выключить; N = N дней (1..3650).
+AutoPlanMaxAgeDays=
