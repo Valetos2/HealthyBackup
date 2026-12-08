@@ -46,6 +46,14 @@ internal static class ScanVerificationEngine
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { snapshot.Diagnostics.Add(new Diagnostic { Scope = "История проверок", Importance = Importance.Warning, Detail = "История недоступна; проверки выполняются заново." }); }
         }
+        using var sharedHashes = SharedSourceHashes.Begin();
+        var sourceHistory = new Dictionary<string, SourceHashObservation>(StringComparer.OrdinalIgnoreCase);
+        if (settings.ScanCompareCopies && settings.ScanResumeChecks && journal is not null)
+        {
+            try { sourceHistory = journal.ReadSourceHashes(token); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { snapshot.Diagnostics.Add(new Diagnostic { Scope = "Кэш SHA-256", Importance = Importance.Warning, Detail = "История исходников недоступна; будет выполнено чтение." }); }
+        }
         int resumed = 0;
         string? SourcePath(ScanRow row) => row.IsDestinationRecord ? null : row.Source.File.FullName;
         bool TryResume(Work w)
@@ -69,7 +77,10 @@ internal static class ScanVerificationEngine
                     {
                         if (old.Representation is not ("direct" or "wrapped") || !string.Equals(old.SourceSha256, old.TargetSha256, StringComparison.OrdinalIgnoreCase)) return false;
                         var source = DeepFingerprint.Capture(w.Row.Source.File.FullName, w.Row.Size, settings.TailCheckBytes, token, w.Row.SourceModifiedAtInventory);
-                        if (old.Source != source) return false;
+                        if (!sourceHistory.TryGetValue(SharedSourceHashes.Canonical(w.Row.Source.File.FullName), out var newestSource) ||
+                            newestSource.Fingerprint != source || !string.Equals(newestSource.Sha256, old.SourceSha256, StringComparison.OrdinalIgnoreCase)) return false;
+                        if (old.Source != source || (old.SourceCheckedAt is DateTimeOffset checkedAt &&
+                            (checkedAt > DateTimeOffset.UtcNow || (settings.ScanRecheckDays > 0 && DateTimeOffset.UtcNow - checkedAt >= TimeSpan.FromDays(settings.ScanRecheckDays))))) return false;
                         if (references.TryGetValue(w.Path, out var reference) && (!string.Equals(old.SourceSha256, reference.Sha256, StringComparison.OrdinalIgnoreCase) || reference.Size != w.Row.Size || !string.Equals(reference.SourcePath, SourcePath(w.Row), StringComparison.OrdinalIgnoreCase))) return false;
                         MarkConfirmed(w.Row, w.Path, old.Representation, earlier: true);
                     }
@@ -188,6 +199,8 @@ internal static class ScanVerificationEngine
             long nativePercentTicks = 0;
             string outcome = "passed", detail = "";
             string? sourceDigest = null, targetDigest = null;
+            DateTimeOffset? sourceCheckedAt = null;
+            string? sourceHashOrigin = null;
             DeepFingerprint? sourceFingerprint = null, targetFingerprint = null;
             string representation = "archive";
             DeepCheckEvidence? evidence = null;
@@ -319,8 +332,36 @@ internal static class ScanVerificationEngine
                         else
                         {
                             Stage("SHA-256 source");
-                            var sourceHash = FullFileHash.Sha256(src, token, expectedSize: row.Size, bytesRead: n => Read(n));
-                            sourceDigest = Convert.ToHexString(sourceHash);
+                            SourceHashObservation? prior = null;
+                            if (settings.ScanResumeChecks && sourceHistory.TryGetValue(SharedSourceHashes.Canonical(src), out var historical) &&
+                                historical.Fingerprint == sourceFingerprint && historical.Fresh(settings.ScanRecheckDays, DateTimeOffset.UtcNow)) prior = historical;
+                            var (observed, origin) = SharedSourceHashes.Get(src, sourceFingerprint, token,
+                                () => Stage("Ожидает SHA-256 общего source"), () =>
+                                {
+                                    Stage("SHA-256 source");
+                                    journal?.Write("SourceHashReadStarted", new { sourcePath = src });
+                                    var hash = FullFileHash.Sha256(src, token, expectedSize: row.Size, bytesRead: n => Read(n));
+                                    if (DeepFingerprint.Capture(src, row.Size, settings.TailCheckBytes, token) != sourceFingerprint)
+                                        throw new IOException("Source изменился во время вычисления SHA-256.");
+                                    var value = new SourceHashObservation(sourceFingerprint, Convert.ToHexString(hash), DateTimeOffset.UtcNow);
+                                    journal?.Write("SourceHashObserved", new { sourcePath = src, observation = value });
+                                    return value;
+                                }, prior, settings.ScanRecheckDays);
+                            sourceHashOrigin = origin;
+                            bool reused = origin != "read";
+                            if (DeepFingerprint.Capture(src, row.Size, settings.TailCheckBytes, token) != sourceFingerprint)
+                                throw new IOException("Source изменился после получения SHA-256.");
+                            sourceCheckedAt = observed.CheckedAt;
+                            sourceDigest = observed.Sha256;
+                            var sourceHash = Convert.FromHexString(sourceDigest);
+                            if (reused)
+                            {
+                                // No imaginary bytes in throughput counters. Rebase the remaining estimate.
+                                long saved = Math.Min(row.Size, work.Budget - 1);
+                                planned -= saved; work = work with { Budget = work.Budget - saved };
+                                fraction = 0;
+                                Stage(sourceHashOrigin == "history" ? "SHA-256 source из истории" : "SHA-256 source из кэша сеанса");
+                            }
                             long offset = currentRead;
                             bool matched = false;
                             if (direct)
@@ -348,8 +389,8 @@ internal static class ScanVerificationEngine
                             }
                             if (!matched)
                             {
-                                outcome = row.Task.Mode == WorkMode.Copy || representation == "wrapped" || reference is not null ? "mismatch" : "unconfirmed";
-                                detail = "Полное совпадение содержимого не подтверждено.";
+                                outcome = sourceHashOrigin == "history" ? "unconfirmed" : row.Task.Mode == WorkMode.Copy || representation == "wrapped" || reference is not null ? "mismatch" : "unconfirmed";
+                                detail = sourceHashOrigin == "history" ? "Не совпадает с историческим SHA-256 source; требуется принудительное чтение source для определения причины." : "Полное совпадение содержимого не подтверждено.";
                             }
                             else if (reference is not null && (!string.Equals(reference.Sha256, targetDigest, StringComparison.OrdinalIgnoreCase) || reference.Size != row.Size))
                             { ReportReferenceMismatch(row, snapshot, path, "SHA-256 не совпадает с историческим эталоном."); outcome = "mismatch"; detail = "SHA-256 не по эталону."; }
@@ -360,6 +401,9 @@ internal static class ScanVerificationEngine
                             }
                         }
                     }
+                    if (outcome == "unconfirmed" && sourceHashOrigin == "history")
+                        snapshot.Diagnostics.Add(new Diagnostic { Scope = "Исторический SHA-256", Importance = Importance.Warning,
+                            Detail = $"{row.Task.DisplayId}: {path}: {detail}" });
                     if (outcome == "mismatch")
                     {
                         if (!row.IsDestinationRecord && string.Equals(path, row.DisplayDestinationPath, StringComparison.OrdinalIgnoreCase))
@@ -375,8 +419,14 @@ internal static class ScanVerificationEngine
                     if (DeepFingerprint.Capture(path, work.Size, settings.TailCheckBytes, token) != targetFingerprint ||
                         (sourceFingerprint is not null && DeepFingerprint.Capture(row.Source.File.FullName, row.Size, settings.TailCheckBytes, token) != sourceFingerprint))
                         throw new IOException("Файл изменился во время проверки.");
-                    evidence = new DeepCheckEvidence(targetFingerprint, sourceFingerprint, representation, sourceDigest, targetDigest, DateTimeOffset.UtcNow);
-                    if (work.Kind == CheckKind.Hash && !row.IsDestinationRecord) MarkConfirmed(row, path, representation);
+                    if (sourceHashOrigin == "history") detail += " Source не перечитывался: эталон от " + sourceCheckedAt?.LocalDateTime.ToString("dd.MM.yyyy HH:mm") + ".";
+                    else if (sourceHashOrigin == "session") detail += " SHA-256 source получен в общем сеансе проверки.";
+                    evidence = new DeepCheckEvidence(targetFingerprint, sourceFingerprint, representation, sourceDigest, targetDigest, DateTimeOffset.UtcNow, sourceCheckedAt);
+                    if (work.Kind == CheckKind.Hash && !row.IsDestinationRecord)
+                    {
+                        MarkConfirmed(row, path, representation, earlier: sourceHashOrigin == "history");
+                        if (sourceHashOrigin == "history") row.HashScanResult = "по эталону source";
+                    }
                 }
             }
             catch (Exception ex) when (token.IsCancellationRequested && ex is not OutOfMemoryException)
@@ -413,7 +463,7 @@ internal static class ScanVerificationEngine
                 sourcePath = row.IsDestinationRecord ? null : row.Source.File.FullName, targetPath = path,
                 check = kind, outcome, detail, size = work.Size, targetModifiedUtc,
                 durationMilliseconds = phase.ElapsedMilliseconds, bytesRead = currentRead,
-                inputClosed, inputClosedAt, libraryLeaseReleased, leaseReleasedAt, sourceFullSha256 = sourceDigest, targetFullSha256 = targetDigest, evidence });
+                inputClosed, inputClosedAt, libraryLeaseReleased, leaseReleasedAt, sourceFullSha256 = sourceDigest, targetFullSha256 = targetDigest, sourceHashOrigin, sourceCheckedAt, evidence });
             done++; if (outcome == "passed") passed++; else failed++;
             taskDone[task] = taskDone.GetValueOrDefault(task) + 1;
             if (index + 1 == plan.Count || plan[index+1].Row.Task.Number != task || !string.Equals(plan[index+1].Path, path, StringComparison.OrdinalIgnoreCase)) filesDone++;

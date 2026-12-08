@@ -6,13 +6,13 @@ namespace BackupArchiver;
 internal sealed class BackupConfirmDialog : MovableDialog
 {
     public BackupConfirmDialog(int files, long bytes, int copies, int archives,
-        int encryptedArchives, SevenZipCandidate? sevenZip, bool verifyNewArchive)
+        int encryptedArchives, SevenZipCandidate? sevenZip, bool verifyNewArchive, bool fullCopySha256 = false)
     {
         Text = "HealthyBackup — подтверждение записи";
         Font = new Font("Segoe UI", 9.5f);
         StartPosition = FormStartPosition.CenterParent;
         MinimumSize = new Size(690, 415);
-        Size = new Size(790, 440);
+        Size = new Size(790, 490);
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16),
             ColumnCount = 1, RowCount = 7 };
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 55));
@@ -40,6 +40,7 @@ internal sealed class BackupConfirmDialog : MovableDialog
                     ? "ВНИМАНИЕ: полный тест вновь создаваемых архивов 7z ОТКЛЮЧЁН!\n" +
                       "Созданные архивы НЕ будут проверены распаковкой.\n\n"
                     : "") +
+                (copies > 0 ? (fullCopySha256 ? "Копии: полная сверка SHA-256 после записи.\n" : "Копии: после записи проверяются только размер и края; полного SHA-256 destination нет.\n") : "") +
                 "Архивирование и сетевая запись требуют отдельной проверки на ваших ресурсах." };
         root.Controls.Add(warnings, 0, 5);
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill,

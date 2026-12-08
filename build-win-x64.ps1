@@ -2,7 +2,7 @@
 # Запуск в PowerShell из любой директории:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File "C:\путь с пробелами\build-win-x64.ps1"
 $ErrorActionPreference = 'Stop'
-$project = Join-Path $PSScriptRoot 'BackupArchiver\BackupArchiver.csproj'
+$project = Join-Path $PSScriptRoot 'BackupArchiver\HealthyBackup.csproj'
 $output = Join-Path $PSScriptRoot 'dist'
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
     throw 'Не найден dotnet. Установите официальный .NET 10 SDK (x64).'
@@ -23,7 +23,7 @@ if (-not (Test-Path -LiteralPath $iniPath)) {
 }
 Write-Host ''
 Write-Host 'Сборка завершена:' -ForegroundColor Green
-Write-Host (Join-Path $output 'BackupArchiver.exe')
+Write-Host (Join-Path $output 'HealthyBackup.exe')
 Write-Host (Join-Path $output 'BackupArchiver.ini')
 Write-Host 'history.jsonl появится рядом с EXE после первого сканирования.'
 Write-Host 'ui-settings.json появится после изменения столбцов или окна.'

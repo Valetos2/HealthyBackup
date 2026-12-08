@@ -108,11 +108,14 @@ internal sealed class MainForm : Form
     private readonly NumericUpDown _scanCopyCountUi = new();
     private readonly NumericUpDown _scanCopyMaxGiBUi = new();
     private readonly CheckBox _checkArchiveStructureUi = new();
+    private readonly CheckBox _scanLegacyStructureUi = new();
     private readonly CheckBox _fullCopyHashUi = new();
     private readonly NumericUpDown _autoPlanAgeUi = new();
     private readonly Button _saveGeneralUi = new();
     private bool _loadingGeneralUi;
     private bool _unsavedGeneralUi;
+    private GeneralOptions _generalBaseline = new();
+    private readonly Button _resetGeneralUi = new();
     private readonly TextBox _password = new();
     private readonly TextBox _passwordConfirmation = new();
     private readonly TextBox _inputLanguageTest = new();
@@ -145,7 +148,9 @@ internal sealed class MainForm : Form
 
     public MainForm()
     {
-        Text = "HealthyBackup v1.9.9 — Backup like a healthy person";
+        try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+        catch (Exception ex) when (ex is IOException or ArgumentException or System.ComponentModel.Win32Exception) { }
+        Text = "HealthyBackup v1.9.10 — Backup like a healthy person";
         _smb = new SmbCredentialsManager(this);
         MinimumSize = new Size(1000, 650);
         Width = 1450;
@@ -222,7 +227,7 @@ internal sealed class MainForm : Form
             _generalToggle.Text = _generalExpanded ? "Дополнительные параметры [General]  ▲" :
                 "Дополнительные параметры [General]  ▼";
             _globalSettingsPanel.Visible = _generalExpanded;
-            root.RowStyles[1].Height = _generalExpanded ? 290 : 30;
+            root.RowStyles[1].Height = _generalExpanded ? 320 : 30;
             root.PerformLayout();
         };
         holder.Controls.Add(_generalToggle, 0, 0);
@@ -245,6 +250,7 @@ internal sealed class MainForm : Form
         }
         Check(_verifyNewArchiveUi, "Полностью проверять 7z сразу после создания (по умолчанию)", 675);
         Check(_checkArchiveStructureUi, "Проверять существующие 7z при сканировании — может быть ДОЛГО!", 490);
+        Check(_scanLegacyStructureUi, "Быстрая структурная проверка 7z (старый параметр, без распаковки)", 680);
         Check(_scanCompareCopiesUi, "Полный SHA-256 (включая другие формы) — ДОЛГО!", 490);
         Check(_fullCopyHashUi, "Полный SHA-256 новых копий после записи (не при сканировании)", 700);
         Number(_scanArchiveCountUi, 0, 100, 2);
@@ -261,12 +267,13 @@ internal sealed class MainForm : Form
         void Changed(object? _, EventArgs __)
         {
             if (_loadingGeneralUi) return;
-            _unsavedGeneralUi = true;
-            _saveGeneralUi.ForeColor = Color.DarkOrange;
-            _statusText.Text = "Настройки [General] изменены, но ещё НЕ сохранены в INI.";
+            UpdateGeneralDirty();
+            _statusText.Text = _snapshot is not null && (int)_autoPlanAgeUi.Value != _snapshot.General.AutoPlanMaxAgeDays
+                ? "Лимит возраста отличается от плана; перед записью пересканируйте. INI не изменён."
+                : _unsavedGeneralUi ? "Временные параметры [General]; INI не изменён." : "Параметры совпадают с INI.";
         }
         foreach (var check in new[] { _verifyNewArchiveUi, _checkArchiveStructureUi,
-                     _scanCompareCopiesUi, _fullCopyHashUi, _scanResumeUi }) check.CheckedChanged += Changed;
+                     _scanCompareCopiesUi, _fullCopyHashUi, _scanResumeUi, _scanLegacyStructureUi }) check.CheckedChanged += Changed;
         foreach (var number in new[] { _scanArchiveCountUi, _scanArchiveMaxGiBUi,
                      _scanCopyCountUi, _scanCopyMaxGiBUi, _autoPlanAgeUi, _scanRecheckDaysUi }) number.ValueChanged += Changed;
         var first = Line(); first.Controls.Add(_verifyNewArchiveUi); items.Controls.Add(first);
@@ -274,6 +281,8 @@ internal sealed class MainForm : Form
         second.Controls.Add(Caption("последних на задание:")); second.Controls.Add(_scanArchiveCountUi);
         second.Controls.Add(Caption("не больше, ГиБ:")); second.Controls.Add(_scanArchiveMaxGiBUi);
         items.Controls.Add(second);
+        var legacyLine = Line(); legacyLine.Controls.Add(_scanLegacyStructureUi);
+        legacyLine.Controls.Add(Caption("Полный тест имеет приоритет")); items.Controls.Add(legacyLine);
         var third = Line(); third.Controls.Add(_scanCompareCopiesUi);
         third.Controls.Add(Caption("последних на задание:")); third.Controls.Add(_scanCopyCountUi);
         third.Controls.Add(Caption("не больше, ГиБ:")); third.Controls.Add(_scanCopyMaxGiBUi);
@@ -292,6 +301,10 @@ internal sealed class MainForm : Form
         var fifth = Line();
         fifth.Controls.Add(Caption("Автоплан: не старше")); fifth.Controls.Add(_autoPlanAgeUi);
         fifth.Controls.Add(Caption("дней (0 — без ограничения)")); fifth.Controls.Add(_saveGeneralUi);
+        _resetGeneralUi.Text = "Сбросить к INI";
+        _resetGeneralUi.Width = 145; _resetGeneralUi.Height = 27;
+        _resetGeneralUi.Click += (_, _) => { LoadGeneralSettingsUi(_selectedIniPath); UpdateCopyButtonState(!_profileBusy); };
+        fifth.Controls.Add(_resetGeneralUi);
         items.Controls.Add(fifth);
         _globalSettingsPanel.Controls.Add(items);
         holder.Controls.Add(_globalSettingsPanel, 0, 1);
@@ -299,6 +312,7 @@ internal sealed class MainForm : Form
         root.Controls.Add(holder, 0, 1);
         _helpTip.SetToolTip(_verifyNewArchiveUi,
             "Отключение полного теста ускоряет архивирование, но НЕ подтверждает, что созданный архив распакуется.");
+        _helpTip.SetToolTip(_scanLegacyStructureUi, "Проверяет только заголовки 7z. Не подтверждает распаковку. При включённом полном тесте используется полный тест.");
         _helpTip.SetToolTip(_checkArchiveStructureUi,
             "ПОЛНЫЙ тест существующих 7z через 7z.dll. При шифровании нужен подходящий пароль. " +
             "Может занять очень много времени! Ограничено числом и размером на задание.");
@@ -309,30 +323,108 @@ internal sealed class MainForm : Form
             "SHA-256 source вычисляется при каждом новом копировании; флажок включает полное повторное чтение destination для сверки. Не влияет на сканирование.");
     }
 
-    private void LoadGeneralSettingsUi(string? path)
+    // Only fields actually changed relative to the loaded INI override a fresh read.
+    private GeneralOptions EffectiveGeneral(GeneralOptions fresh, bool scan)
+    {
+        var b = _generalBaseline;
+        var g = fresh with {
+            AutoPlanMaxAgeDays = (int)_autoPlanAgeUi.Value != b.AutoPlanMaxAgeDays ? (int)_autoPlanAgeUi.Value : fresh.AutoPlanMaxAgeDays,
+            VerifyNewArchive = _verifyNewArchiveUi.Checked != b.VerifyNewArchive ? _verifyNewArchiveUi.Checked : fresh.VerifyNewArchive,
+            FullCopySha256 = _fullCopyHashUi.Checked != b.FullCopySha256 ? _fullCopyHashUi.Checked : fresh.FullCopySha256
+        };
+        if (!scan) return g;
+        return g with {
+            ScanVerifyArchives = _checkArchiveStructureUi.Checked != b.ScanVerifyArchives ? _checkArchiveStructureUi.Checked : fresh.ScanVerifyArchives,
+            CheckArchiveStructure = _scanLegacyStructureUi.Checked != b.CheckArchiveStructure ? _scanLegacyStructureUi.Checked : fresh.CheckArchiveStructure,
+            ScanVerifyArchivesPerTask = (int)_scanArchiveCountUi.Value != b.ScanVerifyArchivesPerTask ? (int)_scanArchiveCountUi.Value : fresh.ScanVerifyArchivesPerTask,
+            ScanVerifyArchivesMaxGiB = (int)_scanArchiveMaxGiBUi.Value != b.ScanVerifyArchivesMaxGiB ? (int)_scanArchiveMaxGiBUi.Value : fresh.ScanVerifyArchivesMaxGiB,
+            ScanCompareCopies = _scanCompareCopiesUi.Checked != b.ScanCompareCopies ? _scanCompareCopiesUi.Checked : fresh.ScanCompareCopies,
+            ScanCompareCopiesPerTask = (int)_scanCopyCountUi.Value != b.ScanCompareCopiesPerTask ? (int)_scanCopyCountUi.Value : fresh.ScanCompareCopiesPerTask,
+            ScanCompareCopiesMaxGiB = (int)_scanCopyMaxGiBUi.Value != b.ScanCompareCopiesMaxGiB ? (int)_scanCopyMaxGiBUi.Value : fresh.ScanCompareCopiesMaxGiB,
+            ScanResumeChecks = _scanResumeUi.Checked != b.ScanResumeChecks ? _scanResumeUi.Checked : fresh.ScanResumeChecks,
+            ScanRecheckDays = (int)_scanRecheckDaysUi.Value != b.ScanRecheckDays ? (int)_scanRecheckDaysUi.Value : fresh.ScanRecheckDays
+        };
+    }
+
+    private void UpdateGeneralDirty()
+    {
+        var b = _generalBaseline;
+        (Control Control, object Current, object Saved)[] fields = [
+            (_verifyNewArchiveUi, _verifyNewArchiveUi.Checked, b.VerifyNewArchive),
+            (_checkArchiveStructureUi, _checkArchiveStructureUi.Checked, b.ScanVerifyArchives),
+            (_scanLegacyStructureUi, _scanLegacyStructureUi.Checked, b.CheckArchiveStructure),
+            (_scanCompareCopiesUi, _scanCompareCopiesUi.Checked, b.ScanCompareCopies),
+            (_scanResumeUi, _scanResumeUi.Checked, b.ScanResumeChecks),
+            (_scanRecheckDaysUi, (int)_scanRecheckDaysUi.Value, b.ScanRecheckDays),
+            (_scanArchiveCountUi, (int)_scanArchiveCountUi.Value, b.ScanVerifyArchivesPerTask),
+            (_scanArchiveMaxGiBUi, (int)_scanArchiveMaxGiBUi.Value, b.ScanVerifyArchivesMaxGiB),
+            (_scanCopyCountUi, (int)_scanCopyCountUi.Value, b.ScanCompareCopiesPerTask),
+            (_scanCopyMaxGiBUi, (int)_scanCopyMaxGiBUi.Value, b.ScanCompareCopiesMaxGiB),
+            (_fullCopyHashUi, _fullCopyHashUi.Checked, b.FullCopySha256),
+            (_autoPlanAgeUi, (int)_autoPlanAgeUi.Value, b.AutoPlanMaxAgeDays)];
+        _unsavedGeneralUi = false;
+        foreach (var f in fields)
+        {
+            bool changed = !Equals(f.Current, f.Saved);
+            f.Control.ForeColor = changed ? Color.DarkOrange : SystemColors.ControlText;
+            if (!_generalTooltips.TryGetValue(f.Control, out var tip))
+                _generalTooltips[f.Control] = tip = _helpTip.GetToolTip(f.Control);
+            _helpTip.SetToolTip(f.Control, (changed ? "В INI: " + f.Saved + ". Временное значение. " : "") + tip);
+            _unsavedGeneralUi |= changed;
+        }
+        _saveGeneralUi.ForeColor = _unsavedGeneralUi ? Color.DarkOrange : SystemColors.ControlText;
+        _globalSettingsPanel.Text = _unsavedGeneralUi ? "Проверки и автоматический отбор — временные изменения (INI не изменён)" : "Проверки и автоматический отбор — параметры текущего INI";
+    }
+    private readonly Dictionary<Control, string> _generalTooltips = new();
+
+    private void LoadGeneralSettingsUi(string? path, bool scanOnly = false)
     {
         _loadingGeneralUi = true;
         try
         {
-            var cfg = path is null ? null : IniReader.Read(path).Config;
-            _verifyNewArchiveUi.Checked = cfg?.General.VerifyNewArchive ?? true;
-            _checkArchiveStructureUi.Checked = cfg?.General.ScanVerifyArchives ?? false;
-            _scanCompareCopiesUi.Checked = cfg?.General.ScanCompareCopies ?? false;
-            _scanResumeUi.Checked = cfg?.General.ScanResumeChecks ?? true;
-            _scanRecheckDaysUi.Value = cfg?.General.ScanRecheckDays ?? 90;
-            _scanArchiveCountUi.Value = cfg?.General.ScanVerifyArchivesPerTask ?? 2;
-            _scanArchiveMaxGiBUi.Value = cfg?.General.ScanVerifyArchivesMaxGiB ?? 10;
-            _scanCopyCountUi.Value = cfg?.General.ScanCompareCopiesPerTask ?? 2;
-            _scanCopyMaxGiBUi.Value = cfg?.General.ScanCompareCopiesMaxGiB ?? 10;
-            _fullCopyHashUi.Checked = cfg?.General.FullCopySha256 ?? false;
-            _autoPlanAgeUi.Value = cfg?.General.AutoPlanMaxAgeDays ?? 14;
+            var fresh = (path is null ? null : IniReader.Read(path).Config?.General) ?? new GeneralOptions();
+            var previous = _generalBaseline;
+            _generalBaseline = scanOnly ? fresh with { VerifyNewArchive = previous.VerifyNewArchive,
+                FullCopySha256 = previous.FullCopySha256, AutoPlanMaxAgeDays = previous.AutoPlanMaxAgeDays } : fresh;
+            if (!scanOnly)
+            {
+                _verifyNewArchiveUi.Checked = fresh.VerifyNewArchive;
+                _fullCopyHashUi.Checked = fresh.FullCopySha256;
+                _autoPlanAgeUi.Value = fresh.AutoPlanMaxAgeDays;
+            }
+            _checkArchiveStructureUi.Checked = fresh.ScanVerifyArchives;
+            _scanLegacyStructureUi.Checked = fresh.CheckArchiveStructure;
+            _scanCompareCopiesUi.Checked = fresh.ScanCompareCopies;
+            _scanResumeUi.Checked = fresh.ScanResumeChecks;
+            _scanRecheckDaysUi.Value = fresh.ScanRecheckDays;
+            _scanArchiveCountUi.Value = fresh.ScanVerifyArchivesPerTask;
+            _scanArchiveMaxGiBUi.Value = fresh.ScanVerifyArchivesMaxGiB;
+            _scanCopyCountUi.Value = fresh.ScanCompareCopiesPerTask;
+            _scanCopyMaxGiBUi.Value = fresh.ScanCompareCopiesMaxGiB;
         }
-        finally
+        finally { _loadingGeneralUi = false; UpdateGeneralDirty(); }
+    }
+
+    private GeneralOptions? OptionsForPlan(string path, ScanSnapshot snapshot)
+    {
+        GeneralOptions effective;
+        try
         {
-            _loadingGeneralUi = false;
-            _unsavedGeneralUi = false;
-            _saveGeneralUi.ForeColor = SystemColors.ControlText;
+            if (File.GetLastWriteTimeUtc(path) != snapshot.ProfileLastWriteUtc) throw new IOException("INI изменился после сканирования.");
+            var parsed = IniReader.Read(path);
+            if (!parsed.IsValid || parsed.Config is null) throw new InvalidDataException("INI не прошёл проверку.");
+            if (File.GetLastWriteTimeUtc(path) != snapshot.ProfileLastWriteUtc) throw new IOException("INI изменился при чтении.");
+            effective = EffectiveGeneral(parsed.Config.General, false);
         }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Настройки недоступны"); return null; }
+        if (effective.AutoPlanMaxAgeDays != snapshot.General.AutoPlanMaxAgeDays ||
+            (snapshot.ChainRulesConflict || !ChainStartOverrides.IsCurrent(snapshot.ChainRevision)))
+        {
+            MessageBox.Show(this, "Лимит возраста или общие границы цепочек изменились. Повторите сканирование.",
+                "План устарел", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return null;
+        }
+        return effective;
     }
 
     private void SaveGeneralSettingsUi()
@@ -342,21 +434,25 @@ internal sealed class MainForm : Form
         try
         {
             string path = _selectedIniPath;
+            DateTime beforeSave = File.GetLastWriteTimeUtc(path);
+            var parsed = IniReader.Read(path);
+            if (!parsed.IsValid || parsed.Config is null) throw new InvalidDataException("INI не прошёл проверку.");
+            var effective = EffectiveGeneral(parsed.Config.General, true);
             var preview = GeneralIniSettings.PreviewUpdate(path,
-                false, _fullCopyHashUi.Checked, (int)_autoPlanAgeUi.Value,
-                _verifyNewArchiveUi.Checked, _checkArchiveStructureUi.Checked,
-                (int)_scanArchiveCountUi.Value, (int)_scanArchiveMaxGiBUi.Value,
-                _scanCompareCopiesUi.Checked, (int)_scanCopyCountUi.Value,
-                (int)_scanCopyMaxGiBUi.Value, _scanResumeUi.Checked, (int)_scanRecheckDaysUi.Value);
+                effective.CheckArchiveStructure, effective.FullCopySha256, effective.AutoPlanMaxAgeDays,
+                effective.VerifyNewArchive, effective.ScanVerifyArchives,
+                effective.ScanVerifyArchivesPerTask, effective.ScanVerifyArchivesMaxGiB,
+                effective.ScanCompareCopies, effective.ScanCompareCopiesPerTask, effective.ScanCompareCopiesMaxGiB,
+                effective.ScanResumeChecks, effective.ScanRecheckDays);
+            if (File.GetLastWriteTimeUtc(path) != beforeSave) throw new IOException("INI изменился при подготовке настроек.");
             if (!preview.Changed)
             {
-                _unsavedGeneralUi = false;
-                _saveGeneralUi.ForeColor = SystemColors.ControlText;
+                LoadGeneralSettingsUi(path);
                 _statusText.Text = "Настройки [General] уже совпадают с INI.";
                 return;
             }
             bool needsPlanRefresh = _snapshot is not null &&
-                _snapshot.General.AutoPlanMaxAgeDays != (int)_autoPlanAgeUi.Value;
+                (_snapshot.General.AutoPlanMaxAgeDays != effective.AutoPlanMaxAgeDays || _snapshot.ProfileLastWriteUtc != beforeSave);
             if (MessageBox.Show(this,
                 "Сохранить выбранные значения в [General]?\n\n" +
                 "Будет создана резервная копия исходного INI.\n" +
@@ -370,8 +466,7 @@ internal sealed class MainForm : Form
                 return;
             }
             string backup = GeneralIniSettings.Apply(preview);
-            _unsavedGeneralUi = false;
-            _saveGeneralUi.ForeColor = SystemColors.ControlText;
+            LoadGeneralSettingsUi(path);
             if (_snapshot is not null)
             {
                 var refreshed = IniReader.Read(path);
@@ -388,7 +483,7 @@ internal sealed class MainForm : Form
                 _simulate.Enabled = false;
             }
             _statusText.Text = needsPlanRefresh
-                ? "Лимит возраста изменён; требуется повторное сканирование. Резерв: " + backup
+                ? "INI или лимит возраста изменён; требуется повторное сканирование. Резерв: " + backup
                 : "Настройки сохранены без сброса плана. Резерв INI: " + backup;
             _scanActivity.Text = needsPlanRefresh
                 ? "План устарел. Нажмите «Обновить / сканировать»."
@@ -1265,7 +1360,7 @@ internal sealed class MainForm : Form
         _suppressOptionalChange = true;
         _optionalEncryption.Checked = saved.OptionalEncryption;
         _suppressOptionalChange = false;
-        _copyNeedsRescan = saved.CopyNeedsRescan;
+        _copyNeedsRescan = saved.CopyNeedsRescan || (_snapshot is not null && (_snapshot.ChainRulesConflict || !ChainStartOverrides.IsCurrent(_snapshot.ChainRevision)));
         if (_snapshot is not null)
             _largeThresholdBytes = (long)_snapshot.General.LargeFileThresholdGiB * 1024 * 1024 * 1024;
         _lastSelectedTask = saved.LastTask;
@@ -1650,6 +1745,13 @@ internal sealed class MainForm : Form
             _suppressOptionalChange = false;
             return;
         }
+        if (existing.ChainRulesConflict || !ChainStartOverrides.IsCurrent(existing.ChainRevision) || EffectiveGeneral(parsed.Config.General, false).AutoPlanMaxAgeDays != existing.General.AutoPlanMaxAgeDays)
+        {
+            _copyNeedsRescan = true;
+            _suppressOptionalChange = true; _optionalEncryption.Checked = existing.OptionalEncryptionPreview; _suppressOptionalChange = false;
+            MessageBox.Show(this, "Границы цепочек или лимит возраста изменились. Требуется полное сканирование.");
+            return;
+        }
         var affected = parsed.Config.Tasks.Where(t => t.Mode == WorkMode.Archive &&
             t.PasswordMode == PasswordPolicy.Optional).ToList();
         if (affected.Count == 0)
@@ -1672,10 +1774,10 @@ internal sealed class MainForm : Form
             _statusText.Text = "Optional изменён: перепроверяю только задания с PasswordMode=optional…";
             // Deliberately use the tested read-only scanner for affected tasks.
             // Other tasks are NOT re-read from SMB or modified.
-            var cfg = new Configuration { General = parsed.Config.General, Tasks = affected };
+            var cfg = new Configuration { General = existing.General, Tasks = affected };
             var scanned = await Task.Run(() => ScanEngine.Scan(cfg, nextMode, _journal,
                 CancellationToken.None, null, _smb, iniPath));
-            if (scanned.WasCancelled || !scanned.InventoryComplete ||
+            if (scanned.ChainRulesConflict || scanned.ChainRevision != existing.ChainRevision || scanned.WasCancelled || !scanned.InventoryComplete ||
                 scanned.Diagnostics.Any(d => d.Importance == Importance.Error &&
                     (d.Detail.Contains("недоступ", StringComparison.OrdinalIgnoreCase) ||
                      d.Detail.Contains("не удалось", StringComparison.OrdinalIgnoreCase))))
@@ -1686,6 +1788,8 @@ internal sealed class MainForm : Form
             var merged = new ScanSnapshot
             {
                 General = existing.General,
+                ChainRevision = existing.ChainRevision,
+                ChainRulesConflict = existing.ChainRulesConflict,
                 ProfileLastWriteUtc = existing.ProfileLastWriteUtc,
                 OptionalEncryptionPreview = nextMode,
                 InventoryComplete = existing.InventoryComplete,
@@ -1699,6 +1803,7 @@ internal sealed class MainForm : Form
             merged.Diagnostics.AddRange(scanned.Diagnostics);
             merged.CheckedTaskList.AddRange(existing.CheckedTaskList);
             foreach (var (key, value) in existing.ManualChainStarts) merged.ManualChainStarts[key] = value;
+            foreach (var key in existing.ConflictingChainKeys) merged.ConflictingChainKeys.Add(key);
             merged.PriorChainObservations.AddRange(existing.PriorChainObservations);
             foreach (var key in existing.LatestChainRowKeys.Where(key => !affected.Any(t =>
                          key.StartsWith(t.DisplayId + "|", StringComparison.OrdinalIgnoreCase))))
@@ -1826,7 +1931,9 @@ internal sealed class MainForm : Form
         try
         {
             _journal.Write("ScanStarted", new { iniPath, scanId = _scanRunId, readOnly = true, algorithm = "inventory-then-newest-first" });
+            DateTime iniWriteAtScanStart = File.GetLastWriteTimeUtc(iniPath);
             var parsed = IniReader.Read(iniPath);
+            if (File.GetLastWriteTimeUtc(iniPath) != iniWriteAtScanStart) throw new IOException("INI изменился при чтении.");
             var probe = SevenZipProbe.Detect();
             _zipInfo.Text = probe.Selected is null
                 ? "7-Zip: подходящая 64-битная 7z.dll не обнаружена."
@@ -1840,9 +1947,9 @@ internal sealed class MainForm : Form
                     _journal.Write("ConfigurationError", new { d.Scope, d.Detail });
                 return;
             }
-            var cfg = parsed.Config!;
+            var cfg = new Configuration { General = EffectiveGeneral(parsed.Config!.General, true), Tasks = parsed.Config.Tasks };
+            _journal.Write("ScanEffectiveSettings", new { iniPath, scanId = _scanRunId, settings = cfg.General });
             _smb.ObserveTasks(cfg.Tasks);
-            DateTime iniWriteAtScanStart = File.GetLastWriteTimeUtc(iniPath);
             _largeThresholdBytes = (long)cfg.General.LargeFileThresholdGiB * 1024 * 1024 * 1024;
             bool encryptOptional = _optionalEncryption.Checked;
             var updates = new Progress<ScanProgress>(OnScanProgress);
@@ -1890,7 +1997,7 @@ internal sealed class MainForm : Form
                     row.Include = selected;
             ScanEngine.RecalculateCapacity(snapshot);
             _snapshot = snapshot;
-            _copyNeedsRescan = false;
+            _copyNeedsRescan = snapshot.ChainRulesConflict || !ChainStartOverrides.IsCurrent(snapshot.ChainRevision) || File.GetLastWriteTimeUtc(iniPath) != snapshot.ProfileLastWriteUtc;
             _planToggle.Enabled = true;
             _planGrid.ReadOnly = false;
             _simulate.Enabled = true; // Explain an empty plan on click instead of silently disabling.
@@ -1961,6 +2068,8 @@ internal sealed class MainForm : Form
             _scanCts.Dispose();
             _scanCts = null;
             _scanArchivePassword.Clear();
+            try { LoadGeneralSettingsUi(iniPath, scanOnly: true); }
+            catch (Exception ex) { _statusText.Text = "Не удалось сбросить временные настройки: " + ex.Message; }
             _refresh.Text = "Обновить / сканировать";
             _refresh.Width = 172;
             _smbRetry.Visible = true;
@@ -2503,21 +2612,25 @@ internal sealed class MainForm : Form
         if (edit.ShowDialog(this) != DialogResult.OK) return;
         var chosen = edit.ResetToAutomatic ? null : edit.SelectedFileName;
         if (MessageBox.Show(this,
-                "Граница цепочки будет изменена в отображении и сохранена для следующих запусков. " +
+                "Классификация цепочки будет сохранена глобально для этого Source и серии. " +
+                (edit.ResetToAutomatic ? "Ручные правила этой серии будут удалены. " : edit.ExplicitFull is bool full ? (full ? "Выбранный файл — полный. " : "Выбранный файл — инкремент. ") : "Выбранный файл — полный, последующие уже найденные файлы — инкременты. ") +
                 "Автоматический план может зависеть от этой границы, поэтому для разрешения записи потребуется " +
                 "повторное сканирование. Никакие архивы открываться не будут. Продолжить?",
                 "Подтверждение границы", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         try
         {
-            ChainStartOverrides.Set(_selectedIniPath, chain.TaskNumber, chain.Series, chosen);
+            var ordered = rows.OrderBy(r => r.Source.OrderDate).ThenBy(r => r.Source.File.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+            var later = chosen is null ? Array.Empty<string>() : ordered.SkipWhile(r => !r.Source.File.Name.Equals(chosen, StringComparison.OrdinalIgnoreCase)).Skip(1).Select(r => r.Source.File.Name).ToArray();
+            var state = ChainStartOverrides.Set(rows[0].Task.Source, chain.Series, chosen, later, edit.ExplicitFull);
             _snapshot.ManualChainStarts.Clear();
-            foreach (var (key, value) in ChainStartOverrides.Read(_selectedIniPath))
-                _snapshot.ManualChainStarts[key] = value;
+            foreach (var (key, value) in state.Rules) _snapshot.ManualChainStarts[key] = value;
+            _snapshot.ConflictingChainKeys.Clear();
+            foreach (var key in state.Conflicts) { _snapshot.ConflictingChainKeys.Add(key); _snapshot.ManualChainStarts.Remove(key); }
             ScanEngine.RefreshChainVisualizations(_snapshot);
             _chainTimeline.SetChains(_snapshot.ChainVisualizations);
             _copyNeedsRescan = true;
-            if (_profileViews.TryGetValue(_selectedIniPath, out var saved)) saved.CopyNeedsRescan = true;
+            foreach (var saved in _profileViews.Values) saved.CopyNeedsRescan = true;
             UpdateSummary();
             RefreshProfileAvailability();
             _statusText.Text = "Граница цепочки сохранена. Для обновления плана нажмите «Обновить / сканировать».";
@@ -2794,13 +2907,6 @@ internal sealed class MainForm : Form
     private async Task StartCopyAsync()
     {
         if (_closeAfterOperations) return;
-        if (_unsavedGeneralUi)
-        {
-            MessageBox.Show(this, "Сначала сохраните параметры [General] в INI, " +
-                "затем повторите сканирование.", "Настройки ещё не сохранены",
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
         if (_scanning || _copying || _copyNeedsRescan || _snapshot is null || _selectedIniPath is null)
             return;
         string iniPath = _selectedIniPath;
@@ -2820,6 +2926,8 @@ internal sealed class MainForm : Form
             MessageBox.Show(this, ex.Message, "Нельзя проверить INI", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
+        var options = OptionsForPlan(iniPath, snapshot);
+        if (options is null) return;
         var queue = BackupQueuePlanner.Build(snapshot).ToArray();
         if (queue.Length == 0) return;
         _headerProbeCts?.Cancel(); // Never probe while the profile may start writing.
@@ -2852,7 +2960,7 @@ internal sealed class MainForm : Form
         long bytes = queue.Sum(r => r.Size);
         using var confirmation = new BackupConfirmDialog(queue.Length, bytes,
             queue.Length - archives, archives, encryptedArchives, sevenZip,
-            snapshot.General.VerifyNewArchive);
+            options.VerifyNewArchive, options.FullCopySha256);
         if (confirmation.ShowDialog(this) != DialogResult.Yes) return;
         ProfileLease? lease = null;
         CopyDialog? dialog = null;
@@ -2864,9 +2972,12 @@ internal sealed class MainForm : Form
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            dialog = new CopyDialog(queue, snapshot.General, _journal, iniPath,
+            if (!ChainStartOverrides.IsCurrent(snapshot.ChainRevision) || File.GetLastWriteTimeUtc(iniPath) != snapshot.ProfileLastWriteUtc)
+                throw new IOException("Настройки или цепочки изменились после подтверждения. Повторите сканирование.");
+            _journal.Write("BackupEffectiveSettings", new { iniPath, settings = options });
+            dialog = new CopyDialog(queue, options, _journal, iniPath,
                 sevenZip, password, snapshot.OptionalEncryptionPreview);
-            dialog.FileFinished += (row, result) => UpdateCompletedFile(iniPath, snapshot, row, result);
+            dialog.FileFinished += (row, result) => UpdateCompletedFile(iniPath, snapshot, row, result, options.FullCopySha256);
             // The profile lease was acquired on this UI thread, so release on the
             // SAME thread when the non-modal window closes, even after switching INI.
             var ownedLease = lease;
@@ -2913,7 +3024,7 @@ internal sealed class MainForm : Form
         await Task.CompletedTask;
     }
 
-    private void UpdateCompletedFile(string iniPath, ScanSnapshot snapshot, ScanRow row, CopyFileResult result)
+    private void UpdateCompletedFile(string iniPath, ScanSnapshot snapshot, ScanRow row, CopyFileResult result, bool fullCopySha256)
     {
         // Every callback arrives on the WinForms thread via Progress<T>.
         if (result.Outcome == CopyOutcome.Success)
@@ -2924,9 +3035,9 @@ internal sealed class MainForm : Form
             row.DestinationFileExists = true;
             row.MatchedDestinationPath = null;
             row.VerifiedLegacyCopy = false;
-            row.FullCopyMatchedAtScan = row.Task.Mode == WorkMode.Copy && snapshot.General.FullCopySha256;
+            row.FullCopyMatchedAtScan = row.Task.Mode == WorkMode.Copy && fullCopySha256;
             row.Explanation = row.Task.Mode == WorkMode.Copy
-                ? snapshot.General.FullCopySha256
+                ? fullCopySha256
                     ? "Копирование завершено: полные SHA-256 source и destination совпали."
                     : "Копирование завершено: размеры и SHA-256 краёв совпали. Середина destination не проверена; полный эталон source сохранён."
                 : result.Detail + " Эталонные хеши записаны в журнал.";
@@ -2989,12 +3100,6 @@ internal sealed class MainForm : Form
 
     private void RunSimulation()
     {
-        if (_unsavedGeneralUi)
-        {
-            MessageBox.Show(this, "Сначала сохраните изменения [General] и повторите сканирование.",
-                "Настройки ещё не сохранены", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
         // Never fail silently when the user explicitly clicks Simulation.
         if (_selectedIniPath is null || _snapshot is null)
         {
@@ -3044,6 +3149,8 @@ internal sealed class MainForm : Form
                 "План устарел", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
+        var options = OptionsForPlan(iniPath, snapshot);
+        if (options is null) return;
         var queue = BackupQueuePlanner.Build(snapshot);
         if (queue.Count == 0)
         {
@@ -3069,7 +3176,7 @@ internal sealed class MainForm : Form
             }
             var zip = SevenZipProbe.Detect().Selected;
             _simulate.Enabled = false;
-            using var dialog = new SimulationDialog(queue, snapshot.General, _optionalEncryption.Checked,
+            using var dialog = new SimulationDialog(queue, options, _optionalEncryption.Checked,
                 zip, _journal, iniPath);
             dialog.ShowDialog(this);
             requestedCopy = dialog.RequestRealCopy;

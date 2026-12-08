@@ -1,34 +1,40 @@
 # HealthyBackup
 
-Windows utility for transferring and verifying existing backup files. It supports multiple local or SMB profiles, copy mode, optional 7-Zip wrapping and encryption, backup-chain planning, and integrity checks.
+[Latest release](https://github.com/Valetos2/HealthyBackup/releases/latest) · [Windows build workflow](https://github.com/Valetos2/HealthyBackup/actions/workflows/build.yml)
 
-## Build
+Windows utility for transferring and verifying existing backup files. Supports local or SMB profiles, copy mode, optional 7-Zip wrapping and encryption, backup-chain planning, and integrity checks.
 
-Windows x64, .NET 10 SDK. For archive operations install the original 64-bit 7-Zip library (`7z.dll`) or place it next to the executable. SharpSevenZip is restored from NuGet.
+## v1.9.10
+
+- Temporary General settings can override the next scan without saving the INI. Scan-only overrides reset after the scan; plan-age changes require a new plan. Full and structural archive checks have separate controls.
+- Share full source SHA-256 observations across tasks and profiles. Historical fingerprints and age checks are not a guarantee against undetected mid-file changes; disable resume for an actual fresh source read.
+- Global source-based manual chain classification: mark individual files as full or incremental. New files are evaluated by the heuristic. Legacy overrides are migrated conservatively; conflicts require correction.
+- New blue icon, `HealthyBackup.exe`, existing INI and history compatibility.
+
+## Build and installation
+
+For private local builds, install Windows x64 .NET 10 SDK and the original x64 7-Zip library separately, then run:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build-win-x64.ps1
 ```
 
-The v1.9.9 build produces `dist/BackupArchiver.exe` (historical executable name). The blank `BackupArchiver.ini.template` is embedded and copied to `dist/BackupArchiver.ini` if the latter does not already exist. All tasks in the template are disabled. Configure local profiles outside the source tree, or in the ignored build output directory.
+This produces `dist/HealthyBackup.exe` and a blank `dist/BackupArchiver.ini` if none exists. The historical configuration filename is retained for compatibility. All tasks in the template are disabled. The local self-contained build is intended for private use.
+
+The public binary workflow uses `build-public-release.ps1` to build a framework-dependent package with a separately replaceable SharpSevenZip.dll, corresponding source and license notices. Install the .NET 10 **Desktop Runtime** (x64) and original x64 7-Zip library separately. Keep the public package files together. GitHub Actions builds on main; tagged releases require a successful build, exact dependency source and matching version tag. A published binary is not guaranteed until a run succeeds. See [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Integrity and limitations
 
 - Fast scans compare metadata and edge hashes; optional deep checks use full SHA-256 and 7-Zip testing.
-- Previously completed deep checks can be reused with fingerprint and age checks. This is not a guarantee against undetected changes between full reads.
-- Incremental chain identification is heuristic and supports manual corrections.
-- Existing destination files are not automatically overwritten or deleted. Review the plan before starting a transfer.
-- Cancellation is cooperative; a blocked network or native-library call may delay it.
-- This is a development version. Validate it on non-production data before relying on it.
+- Previously completed deep checks and source observations can be reused with fingerprint and age checks. This is not a guarantee against undetected changes between full reads.
+- Incremental chain identification is heuristic. Review the plan before starting a transfer.
+- Existing destination files are not automatically overwritten or deleted. Cancellation is cooperative; a blocked network or native-library call may delay it.
+- Development software: validate on non-production data before relying on it.
 
 ## Repository hygiene
 
-Only application source, build files, this documentation and a blank template belong here. Do not commit real profiles, logs, credentials, runtime state, backup files, test fixtures or private development notes. The root `.gitignore` is an allowlist; do not bypass it with `git add -f`.
+Only allowlisted application source, build files, license notices, this documentation and a blank template belong here. Never commit actual profiles, logs, credentials, runtime state, backup files, tests or private development notes. Do not bypass `.gitignore` with `git add -f`.
 
-## License and third-party components
+## License and contributions
 
-HealthyBackup's own source code is available under the [MIT License](LICENSE). Third-party components retain their respective licenses. [SharpSevenZip 2.0.130](https://www.nuget.org/packages/SharpSevenZip/2.0.130) is licensed under LGPL-3.0-or-later; its source is available in the [upstream repository](https://github.com/JeremyAnsel/SharpSevenZip). The native 7-Zip library is obtained separately from [7-Zip](https://www.7-zip.org/). This source repository does not distribute these binaries. Anyone distributing compiled builds must comply with the applicable third-party license terms, including the LGPL requirements for combined works.
-
-## Development and contributions
-
-HealthyBackup is an independently maintained personal project, shared publicly for anyone who may find it useful. External contributions, pull requests, feature requests and bug reports are not accepted. You are welcome to use, modify and fork the project under its license. No technical support, maintenance or future updates are promised. See [CONTRIBUTING.md](CONTRIBUTING.md).
+HealthyBackup's own code is available under the [MIT License](LICENSE). Third-party components retain their own licenses. External contributions, pull requests, feature requests and bug reports are not accepted. You are welcome to use, modify and fork the project. No technical support or future updates are promised. See [CONTRIBUTING.md](CONTRIBUTING.md).

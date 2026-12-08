@@ -10,6 +10,7 @@ internal sealed class ChainStartDialog : MovableDialog
     private readonly IReadOnlyList<ScanRow> _rows;
     public string? SelectedFileName => _files.SelectedItem is Choice c ? c.Row.Source.File.Name : null;
     public bool ResetToAutomatic { get; private set; }
+    public bool? ExplicitFull { get; private set; }
     private sealed record Choice(ScanRow Row)
     {
         public override string ToString() => $"{Row.Source.OrderDate:yyyy-MM-dd} · {Row.Source.File.Name} · {ScanEngine.FormatSize(Row.Size)}";
@@ -22,7 +23,7 @@ internal sealed class ChainStartDialog : MovableDialog
         Text = "HealthyBackup — начало цепочки";
         Font = new Font("Segoe UI", 9F);
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(690, 235);
+        ClientSize = new Size(820, 270);
         MinimumSize = new Size(590, 260);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -49,7 +50,11 @@ internal sealed class ChainStartDialog : MovableDialog
         var cancel = new Button { Text = "Отмена", Width = 90, DialogResult = DialogResult.Cancel };
         var reset = new Button { Text = "Автоматически", Width = 128 };
         reset.Click += (_, _) => { ResetToAutomatic = true; DialogResult = DialogResult.OK; Close(); };
-        buttons.Controls.Add(apply); buttons.Controls.Add(cancel); buttons.Controls.Add(reset);
+        var full = new Button { Text = "Это полный", Width = 108 };
+        var increment = new Button { Text = "Это инкремент", Width = 125 };
+        full.Click += (_, _) => { ExplicitFull = true; DialogResult = DialogResult.OK; Close(); };
+        increment.Click += (_, _) => { ExplicitFull = false; DialogResult = DialogResult.OK; Close(); };
+        buttons.Controls.Add(apply); buttons.Controls.Add(cancel); buttons.Controls.Add(reset); buttons.Controls.Add(full); buttons.Controls.Add(increment);
         layout.Controls.Add(buttons, 0, 4);
         Controls.Add(layout);
         AcceptButton = apply;
@@ -61,6 +66,6 @@ internal sealed class ChainStartDialog : MovableDialog
         int index = _files.SelectedIndex;
         _preview.Text = index < 0 ? "" :
             $"В предполагаемой цепочке будет {_rows.Count - index} фактически найденных файлов. " +
-            "Изменение не открывает архив и не запускает копирование.";
+            "Применить: выбранный — полный, последующие найденные — инкременты. Отдельные кнопки меняют только выбранный файл.";
     }
 }

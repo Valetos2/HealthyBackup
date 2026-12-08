@@ -4,10 +4,22 @@
 !/README.md
 !/LICENSE
 !/CONTRIBUTING.md
+!/THIRD_PARTY_NOTICES.md
 !/build-win-x64.ps1
+!/build-public-release.ps1
 !/BackupArchiver.ini.template
 !/BackupArchiver/
 /BackupArchiver/*
 !/BackupArchiver/*.cs
-!/BackupArchiver/BackupArchiver.csproj
+!/BackupArchiver/HealthyBackup.csproj
+!/BackupArchiver/HealthyBackup.ico
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/build.yml
+!/licenses/
+/licenses/*
+!/licenses/GPL-3.0.txt
+!/licenses/LGPL-3.0.txt
 # No runtime data, local profiles, tests or build outputs are allowed.

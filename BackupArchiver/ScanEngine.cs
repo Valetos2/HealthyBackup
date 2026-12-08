@@ -21,8 +21,14 @@ internal static class ScanEngine
             snapshot.PriorChainObservations.AddRange(journal.ReadChainHistory(profilePath));
             try
             {
-                foreach (var (key, value) in ChainStartOverrides.Read(profilePath))
-                    snapshot.ManualChainStarts[key] = value;
+                var chainState = ChainStartOverrides.Read();
+                snapshot.ChainRevision = chainState.Revision;
+                foreach (var (key, value) in chainState.Rules) snapshot.ManualChainStarts[key] = value;
+                foreach (var conflict in chainState.Conflicts.Where(c => cfg.Tasks.Any(t => c.StartsWith(ChainStartOverrides.Key(t.Source, ""), StringComparison.OrdinalIgnoreCase))))
+                {
+                    snapshot.ConflictingChainKeys.Add(conflict);
+                    snapshot.ManualChainStarts.Remove(conflict);
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
             {
@@ -138,6 +144,14 @@ internal static class ScanEngine
         foreach (var group in snapshot.Rows.Where(r => !r.IsDestinationRecord)
                      .GroupBy(r => (r.Task.Number, r.Source.Series.ToUpperInvariant())))
             ReclassifyMissing(group.ToList(), snapshot.LatestChainRowKeys, cfg.General);
+        foreach (var conflict in snapshot.ConflictingChainKeys)
+        {
+            bool present = snapshot.Rows.Any(r => !r.IsDestinationRecord &&
+                ChainStartOverrides.Key(r.Task.Source, r.Source.Series).Equals(conflict, StringComparison.OrdinalIgnoreCase));
+            snapshot.ChainRulesConflict |= present;
+            snapshot.Diagnostics.Add(new Diagnostic { Scope = "Цепочки", Importance = present ? Importance.Error : Importance.Warning,
+                Detail = "Противоречащие ручные границы: " + conflict + (present ? ". Выберите границу вручную; запись заблокирована." : ". Серия отсутствует в текущей описи.") });
+        }
         // Visuals reflect only observed files and never draw forecast placeholders.
         BuildChainVisualizations(snapshot);
         // Capacity checks use only already validated candidates. Incomplete rows
@@ -314,17 +328,11 @@ internal static class ScanEngine
             ct.ThrowIfCancellationRequested();
             var ordered = group.OrderBy(x => x.OrderDate)
                 .ThenBy(x => x.File.Name, StringComparer.OrdinalIgnoreCase).ToList();
-            int manualStart = ChainStartOverrides.LatestStart(ordered, x => x.File.Name,
-                x => x.File.Length, snapshot.ManualChainStarts, task.Number, group.Key);
+            var analysis = ChainStartOverrides.Analyze(ordered, x => x.File.Name,
+                x => x.File.Length, snapshot.ManualChainStarts, task.Source, group.Key);
+            int manualStart = analysis.LatestStart;
             var chain = manualStart < 0 ? new List<SourceItem>() : ordered.Skip(manualStart).ToList();
-            var analysis = ChainAnalyzer.Analyze(ordered.Select(x => x.File.Length).ToArray());
-            // A lone size spike is display-only, never enough to authorize
-            // automatically completing a chain. A saved manual boundary counts
-            // as an explicit user correction, not proof of data integrity.
-            bool manuallySet = snapshot.ManualChainStarts.TryGetValue(
-                task.Number + "|" + group.Key.ToUpperInvariant(), out var chosenName) &&
-                ordered.Any(x => x.File.Name.Equals(chosenName, StringComparison.OrdinalIgnoreCase));
-            IEnumerable<SourceItem> effectiveChain = analysis.Confident || manuallySet
+            IEnumerable<SourceItem> effectiveChain = analysis.Confident
                 ? chain : Array.Empty<SourceItem>();
             var chainFiles = effectiveChain.Select(x => x.File.FullName)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -869,13 +877,14 @@ internal static class ScanEngine
             if (ordered.Count == 0) continue;
             // Drawing can start with one new full (or a full + one incremental),
             // without treating the grouping as proven for automatic backup decisions.
-            var analysis = ChainAnalyzer.Analyze(ordered.Select(r => r.Size).ToArray());
-            int head = ChainStartOverrides.LatestStart(ordered, x => x.Source.File.Name,
-                x => x.Size, scan.ManualChainStarts, group.Key.Number, ordered[0].Source.Series);
+            var analysis = ChainStartOverrides.Analyze(ordered, x => x.Source.File.Name,
+                x => x.Size, scan.ManualChainStarts, ordered[0].Task.Source, ordered[0].Source.Series);
+            int head = analysis.LatestStart;
+            // Make a conflicting series editable even if the automatic heuristic found no start.
+            if (head < 0 && scan.ConflictingChainKeys.Contains(ChainStartOverrides.Key(ordered[0].Task.Source, ordered[0].Source.Series))) head = 0;
             if (head < 0) continue;
-            bool manual = scan.ManualChainStarts.TryGetValue(
-                group.Key.Number + "|" + ordered[0].Source.Series.ToUpperInvariant(), out var manualFile) &&
-                ordered.Any(x => x.Source.File.Name.Equals(manualFile, StringComparison.OrdinalIgnoreCase));
+            bool manual = scan.ManualChainStarts.TryGetValue(ChainStartOverrides.Key(ordered[0].Task.Source, ordered[0].Source.Series), out var rules) &&
+                ordered.Any(x => rules.ContainsKey(x.Source.File.Name));
             var chain = ordered.Skip(head).ToList();
             var first = chain[0].Source.OrderDate;
             var last = chain[^1].Source.OrderDate;
@@ -920,7 +929,9 @@ internal static class ScanEngine
         }
         // Exactly ONE visual line per task: its most recent identifiable incremental chain.
         var latestPerTask = scan.ChainVisualizations.GroupBy(x => x.TaskNumber)
-            .Select(g => g.OrderByDescending(x => x.Started).First())
+            .Select(g => g.OrderByDescending(x => scan.ConflictingChainKeys.Contains(ChainStartOverrides.Key(
+                    scan.Rows.First(r => r.Task.Number == x.TaskNumber).Task.Source, x.Series)))
+                .ThenByDescending(x => x.Started).First())
             .OrderBy(x => x.TaskNumber).ToArray();
         scan.ChainVisualizations.Clear();
         scan.ChainVisualizations.AddRange(latestPerTask);

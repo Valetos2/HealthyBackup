@@ -20,7 +20,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.ToString(), "Неожиданная ошибка Backup Archiver",
+            MessageBox.Show(ex.ToString(), "Неожиданная ошибка HealthyBackup",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }

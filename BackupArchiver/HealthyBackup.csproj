@@ -6,8 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
-    <AssemblyName>BackupArchiver</AssemblyName>
-    <Version>1.9.9</Version>
+    <AssemblyName>HealthyBackup</AssemblyName>
+    <ApplicationIcon>HealthyBackup.ico</ApplicationIcon>
+    <Version>1.9.10</Version>
     <RootNamespace>BackupArchiver</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <PublishSingleFile>true</PublishSingleFile>

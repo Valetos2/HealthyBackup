@@ -116,6 +116,39 @@ internal sealed class Journal
         return result;
     }
 
+    // Only actual source reads can create new observations. v1.9.9 pair
+    // evidence predates caching, so its successful source read is also usable.
+    internal Dictionary<string, SourceHashObservation> ReadSourceHashes(CancellationToken token)
+    {
+        var result = new Dictionary<string, SourceHashObservation>(StringComparer.OrdinalIgnoreCase);
+        if (!File.Exists(_path)) return result;
+        foreach (var line in ReadLinesShared())
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                using var doc = JsonDocument.Parse(line);
+                var root = doc.RootElement; var d = root.GetProperty("details");
+                string? ev = root.GetProperty("event").GetString();
+                string? S(string k) => d.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                if (ev is "CopyTargetCreated" or "ArchiveTargetCreated" or "BackupFileFailed" or "ArchiveFileFailed" or "CopyFileInterrupted" or "ArchiveFileInterrupted" or "BackupFinalCheckFailed" or "CopyFileCompleted" or "ArchiveFileCompleted")
+                { if (S("targetPath") is string t) result.Remove(SharedSourceHashes.Canonical(t)); continue; }
+                if (S("sourcePath") is not string path) continue;
+                if (ev == "SourceHashReadStarted") { result.Remove(SharedSourceHashes.Canonical(path)); continue; }
+                SourceHashObservation? observation = null;
+                if (ev == "SourceHashObserved" && d.TryGetProperty("observation", out var o))
+                    observation = o.Deserialize<SourceHashObservation>(JsonOptions);
+                else if (ev == "ScanCheckCompleted" && ReadContentEvidence(d) is { } e && e.SourceCheckedAt is null)
+                    observation = new(e.Source!, e.SourceSha256!, e.CheckedAt);
+                if (observation is null || !ValidFingerprint(observation.Fingerprint) || !ValidSha(observation.Sha256) || observation.CheckedAt == default) continue;
+                string key = SharedSourceHashes.Canonical(path);
+                if (!result.TryGetValue(key, out var old) || observation.CheckedAt >= old.CheckedAt) result[key] = observation;
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or ArgumentException or NotSupportedException) { }
+        }
+        return result;
+    }
+
     private static bool ValidFingerprint(DeepFingerprint? f) => f is not null && f.Size > 0 &&
         f.BlockBytes is >= 1024 and <= 1048576 && ValidSha(f.Head) && ValidSha(f.Tail);
     private static bool ValidSha(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);

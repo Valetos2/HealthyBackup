@@ -153,6 +153,7 @@ internal static class CopyEngine
                     if (item.Task.Mode == WorkMode.Copy)
                     {
                     byte[] sourceHash;
+                    DateTimeOffset sourceHashReadAt;
                     // FileShare.Read denies write handles while this stream is open, including on
                     // Windows SMB servers honoring share modes. Metadata checked once more below.
                     using (var input = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.Read,
@@ -192,6 +193,7 @@ internal static class CopyEngine
                         if (copiedBytes != item.Size)
                             throw new IOException($"Прочитано {copiedBytes} байт вместо ожидаемых {item.Size}.");
                         input.RefreshMetadataCheck(src, item.SourceModifiedAtInventory, item.Size);
+                        sourceHashReadAt = DateTimeOffset.UtcNow;
                     }
                     failurePhase = "copy-verify";
                     ct.ThrowIfCancellationRequested();
@@ -231,6 +233,9 @@ internal static class CopyEngine
                         sourceHeadSha256 = srcDigest.HeadSha256, sourceTailSha256 = srcDigest.TailSha256,
                         targetHeadSha256 = dstDigest.HeadSha256, targetTailSha256 = dstDigest.TailSha256
                     });
+                    var sourceObservation = new SourceHashObservation(new DeepFingerprint(item.Size, item.SourceModifiedAtInventory,
+                        options.TailCheckBytes, srcDigest.HeadSha256, srcDigest.TailSha256), Convert.ToHexString(sourceHash), sourceHashReadAt);
+                    journal.Write("SourceHashObserved", new { sourcePath = src, observation = sourceObservation });
                     journal.Write("CopyFileCompleted", new { ini = iniPath, task = item.Task.DisplayId,
                         sourcePath = src, targetPath = dest, bytes = copiedBytes,
                         verified = options.FullCopySha256 ? "full-sha256-and-edge" : "edge-sha256",

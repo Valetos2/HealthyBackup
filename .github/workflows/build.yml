@@ -1,0 +1,48 @@
+name: Windows build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build sanitized public package
+        id: package
+        shell: pwsh
+        run: ./build-public-release.ps1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: HealthyBackup-win-x64
+          path: ${{ steps.package.outputs.archive }}
+          if-no-files-found: error
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: HealthyBackup-win-x64
+          path: package
+      - name: Publish tagged release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = @(Get-ChildItem package -Filter 'HealthyBackup_v*_win-x64.zip' -File)
+          if ($zip.Count -ne 1) { throw 'Expected one release ZIP.' }
+          gh release create $env:GITHUB_REF_NAME $zip[0].FullName --repo $env:GITHUB_REPOSITORY --verify-tag --title "HealthyBackup $env:GITHUB_REF_NAME" --notes "Requires .NET 10 Desktop Runtime (x64); original x64 7-Zip library installed separately. Validate on non-production data before use."
+          if ($LASTEXITCODE -ne 0) { throw 'Release creation failed.' }

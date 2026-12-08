@@ -13,7 +13,7 @@ internal enum Importance { Info, Warning, Error }
 internal enum ScanCheckState { Pending, Completed, MetadataOnly }
 internal enum ScanUpdateType { Activity, TaskListed, InventoryComplete, RowsChecked }
 
-internal sealed class GeneralOptions
+internal sealed record GeneralOptions
 {
     public string[] Extensions { get; init; } = [".7z", ".dt"];
     public int MinFileAgeMinutes { get; init; } = 15;
@@ -230,7 +230,10 @@ internal sealed class ScanSnapshot
     public Dictionary<int, string> DestinationRootByTask { get; } = [];
     public Dictionary<int, string> ChainSuggestions { get; } = [];
     public List<ChainVisualization> ChainVisualizations { get; } = [];
-    public Dictionary<string, string> ManualChainStarts { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, Dictionary<string, bool>> ManualChainStarts { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public string ChainRevision { get; set; } = "";
+    public bool ChainRulesConflict { get; set; }
+    public HashSet<string> ConflictingChainKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
     public List<ChainHistoryObservation> PriorChainObservations { get; } = [];
     public List<ChainHistoryObservation> CompletedChainObservations { get; } = [];
     public HashSet<string> LatestChainRowKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
